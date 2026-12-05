@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 from functools import lru_cache
 from pathlib import Path
 
@@ -291,6 +292,12 @@ PROC_POR_ID = {p["id"]: p for p in PROCESSOS}
 # ----------------------------------------------------------------------------
 
 
+# Maior lado (em pixels) da imagem enviada ao navegador. Até esse tamanho, o valor de pixel
+# mostrado ao passar o mouse é EXATO; imagens maiores são reduzidas só para exibição.
+MAX_EXIBICAO = 2000
+DICA_LEITURA = "Passe o mouse sobre a imagem para ver a intensidade do pixel."
+
+
 def img_uri(img: Image.Image, max_side: int | None = None) -> str:
     """Converte imagem PIL em data URI (reduzida só para exibir na tela)."""
     im = img
@@ -415,19 +422,22 @@ body{background:var(--paper);font-family:'Figtree','Segoe UI',system-ui,sans-ser
 .infobar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:14px;padding:8px 14px}
 .painel{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px;width:100%}
 .painel-titulo{font-family:var(--head);font-weight:800;font-size:1.2rem;margin-bottom:10px}
-.duas{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.duas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start;width:100%}
 .palco{background:var(--stage);border-radius:12px;height:340px;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.palco-pequeno{height:220px}
 .palco-vazio{color:#B9BCE0;padding:24px;text-align:center;line-height:1.5}
 .params{display:flex;flex-wrap:wrap;gap:18px 36px;width:100%}
 .param{width:min(100%,300px);display:flex;flex-direction:column;gap:4px}
 .param .q-slider,.param .q-range{margin-top:22px}
 .param-nome{font-weight:700}
 .param-dica{color:var(--muted);font-size:.88rem;line-height:1.4}
-.extras{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px;width:100%}
 .q-tooltip{font-size:.9rem;line-height:1.45;background:var(--ink);padding:10px 12px}
-@media (max-width:900px){.work{flex-direction:column}.rail{width:100%}.duas{grid-template-columns:1fr}}
-.rv-wrap{position:relative;width:100%;height:100%}
+@media (max-width:900px){.work{flex-direction:column}.rail{width:100%}.duas{grid-template-columns:minmax(0,1fr)}}
+.rv-wrap{position:relative;display:inline-block;line-height:0;max-width:100%}
+.palco canvas{display:block;max-width:100%;max-height:340px}
+.leitura{margin-top:10px;font-family:var(--mono);font-size:.88rem;color:var(--muted);min-height:1.5em;
+  white-space:pre;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.secao{display:flex;flex-direction:column;gap:12px;width:100%}
+.secao-titulo{font-family:var(--head);font-weight:800;font-size:1.25rem}
 .scan{display:none;position:absolute;top:0;bottom:0;left:0;width:3px;background:var(--mag);
   box-shadow:0 0 14px 3px rgba(214,31,115,.7);pointer-events:none}
 .rv-go .rv-img{animation:rv 1.8s ease-in-out}
@@ -459,6 +469,51 @@ document.addEventListener('drop', e => {
   if (e.dataTransfer) labEnviar(e.dataTransfer.files);
 });
 document.addEventListener('paste', e => { if (e.clipboardData) labEnviar(e.clipboardData.files); });
+
+// ---- Desenha uma imagem em um <canvas> e mostra o valor do pixel sob o mouse ----
+const LAB_DICA = 'Passe o mouse sobre a imagem para ver a intensidade do pixel.';
+function labAguardar(id){
+  return new Promise(resolve => {
+    let tentativas = 90;
+    const tentar = () => {
+      const el = getHtmlElement(id);
+      if (el) resolve(el);
+      else if (tentativas-- > 0) requestAnimationFrame(tentar);
+      else resolve(null);
+    };
+    tentar();
+  });
+}
+async function labDesenhar(idCanvas, idLeitura, uri, modo, idCaixa){
+  const canvas = await labAguardar(idCanvas);
+  const leitura = await labAguardar(idLeitura);
+  const caixa = (idCaixa === null || idCaixa === undefined) ? null : await labAguardar(idCaixa);
+  if (!canvas || !leitura) return;
+  const imagem = new Image();
+  imagem.onload = () => {
+    canvas.width = imagem.naturalWidth;
+    canvas.height = imagem.naturalHeight;
+    const ctx = canvas.getContext('2d', {willReadFrequently: true});
+    ctx.drawImage(imagem, 0, 0);
+    leitura.textContent = LAB_DICA;
+    canvas.onmousemove = e => {
+      const r = canvas.getBoundingClientRect();
+      const x = Math.min(canvas.width - 1, Math.max(0, Math.floor((e.clientX - r.left) * canvas.width / r.width)));
+      const y = Math.min(canvas.height - 1, Math.max(0, Math.floor((e.clientY - r.top) * canvas.height / r.height)));
+      const p = ctx.getImageData(x, y, 1, 1).data;
+      leitura.textContent = (modo === 'L')
+        ? 'x ' + x + '   y ' + y + '   |   Intensidade ' + p[0]
+        : 'x ' + x + '   y ' + y + '   |   R ' + p[0] + '   G ' + p[1] + '   B ' + p[2];
+    };
+    canvas.onmouseleave = () => { leitura.textContent = LAB_DICA; };
+    if (caixa) {  // reinicia a animação da barra de varredura
+      caixa.classList.remove('rv-go');
+      void caixa.offsetWidth;
+      caixa.classList.add('rv-go');
+    }
+  };
+  imagem.src = uri;
+}
 </script>
 """
 
@@ -476,7 +531,8 @@ def index():
     ui.add_head_html(HEAD_HTML)
     ui.add_body_html(JS_GLOBAL)
 
-    state = {"img": None, "nome": "", "proc": None, "params": {}, "saida": None}
+    state = {"img": None, "nome": "", "proc": None, "params": {}, "saida": None,
+             "historico": [], "etapas": []}
     itens: dict[str, ui.element] = {}
     dicas: dict[str, ui.tooltip] = {}
 
@@ -527,6 +583,7 @@ def index():
         comp_box.clear()
         comp_card.set_visibility(False)
         btn_salvar.set_enabled(False)
+        btn_continuar.set_enabled(False)
 
     def selecionar(p):
         if not disponivel(p):
@@ -597,42 +654,44 @@ def index():
         finally:
             btn_aplicar.props(remove="loading")
         state["saida"] = res["saida"]
-        saida_img.set_source(img_uri(res["saida"], 900))
         saida_wrap.set_visibility(True)
-        ui.run_javascript(
-            f"const e=getHtmlElement({saida_wrap.id});"
-            "e.classList.remove('rv-go');void e.offsetWidth;e.classList.add('rv-go');")
         saida_vazio.set_visibility(False)
         saida_titulo.set_text(p.get("saida_titulo", "Imagem de saída"))
+        # a barra de varredura é disparada pelo JavaScript quando a imagem termina de desenhar
+        desenhar(saida_canvas, saida_leitura, res["saida"], caixa=saida_wrap)
         extras_box.clear()
         with extras_box:
             for titulo, im in res["extras"]:
-                with ui.element("div"):
-                    ui.label(titulo).classes("param-nome")
-                    with ui.element("div").classes("palco palco-pequeno"):
-                        ui.image(img_uri(im, 600)).props("fit=contain").classes("w-full h-full")
+                with ui.element("section").classes("painel"):
+                    ui.label(titulo).classes("painel-titulo")
+                    with ui.element("div").classes("palco"):
+                        canvas = ui.element("canvas")
+                    leitura = ui.label(DICA_LEITURA).classes("leitura")
+                desenhar(canvas, leitura, im)
         extras_card.set_visibility(bool(res["extras"]))
         btn_salvar.set_enabled(True)
+        btn_continuar.set_enabled(True)
         construir_comparativo(img, res["saida"])
 
     def construir_comparativo(antes: Image.Image, depois: Image.Image):
         comp_box.clear()
         with comp_box:
             with ui.element("div").classes("duas"):
-                for titulo, im in (("Antes", antes), ("Depois", depois)):
-                    with ui.element("div"):
-                        ui.label(titulo).classes("param-nome")
-                        ui.echart(opcoes_histograma(im, animar=(titulo == "Depois"))).style("height:280px")
+                for titulo, im in (("antes", antes), ("depois", depois)):
+                    with ui.element("section").classes("painel"):
+                        ui.label(f"Histograma: {titulo}").classes("painel-titulo")
+                        ui.echart(opcoes_histograma(im, animar=(titulo == "depois"))).style("height:340px")
             a, d = estatisticas(antes), estatisticas(depois)
             nomes = ("Mínimo", "Máximo", "Média", "Desvio padrão")
             casas = (0, 0, 1, 1)
             linhas = [{"metrica": n, "antes": f"{x:.{c}f}", "depois": f"{y:.{c}f}"}
                       for n, x, y, c in zip(nomes, a, d, casas)]
-            ui.table(columns=[
-                {"name": "metrica", "label": "Brilho (tons de cinza)", "field": "metrica", "align": "left"},
-                {"name": "antes", "label": "Antes", "field": "antes", "align": "right"},
-                {"name": "depois", "label": "Depois", "field": "depois", "align": "right"},
-            ], rows=linhas, row_key="metrica").props("flat dense").classes("w-full")
+            with ui.element("section").classes("painel"):
+                ui.table(columns=[
+                    {"name": "metrica", "label": "Brilho (tons de cinza)", "field": "metrica", "align": "left"},
+                    {"name": "antes", "label": "Antes", "field": "antes", "align": "right"},
+                    {"name": "depois", "label": "Depois", "field": "depois", "align": "right"},
+                ], rows=linhas, row_key="metrica").props("flat dense").classes("w-full")
         comp_card.set_visibility(True)
 
     def salvar():
@@ -641,24 +700,56 @@ def index():
             return
         buf = io.BytesIO()
         im.save(buf, format="PNG")
-        nome = f"{Path(state['nome']).stem}_{state['proc']['id']}.png"
+        partes = [Path(state["nome"]).stem] + [pid for pid, _ in state["etapas"]] + [state["proc"]["id"]]
+        nome = "_".join(partes) + ".png"
         ui.download(buf.getvalue(), nome)
 
     def mostrar(tela: str):
         envio_box.set_visibility(tela == "envio")
         trabalho_box.set_visibility(tela == "trabalho")
 
-    def carregar(img: Image.Image, nome: str, aviso_conv: str | None = None):
-        state["img"], state["nome"] = img, nome
-        original_img.set_source(img_uri(img, 900))
-        info_nome.set_text(nome)
+    def desenhar(canvas, leitura, img: Image.Image, caixa=None):
+        """Manda a imagem para o navegador desenhar em um <canvas>, com a leitura do pixel."""
+        ui.run_javascript(
+            f"labDesenhar({canvas.id}, {leitura.id}, {json.dumps(img_uri(img, MAX_EXIBICAO))}, "
+            f"{json.dumps(img.mode)}, {caixa.id if caixa is not None else 'null'})")
+
+    def definir_entrada(img: Image.Image):
+        """Troca a imagem de entrada: nova imagem, resultado reaproveitado ou desfazer."""
+        state["img"] = img
+        desenhar(original_canvas, original_leitura, img)
+        info_nome.set_text(state["nome"])
         info_dim.set_text(f"{img.width} × {img.height} px")
         info_tipo.set_text("Escala de cinza, 8 bits" if img.mode == "L" else "Colorida, RGB 24 bits")
+        info_etapas.set_text("Etapas: " + " → ".join(["Original"] + [nome for _, nome in state["etapas"]]))
+        btn_desfazer.set_enabled(bool(state["historico"]))
         limpar_saida()
         atualizar_disponibilidade()
+
+    def carregar(img: Image.Image, nome: str, aviso_conv: str | None = None):
+        state.update(nome=nome, historico=[], etapas=[])
+        definir_entrada(img)
         mostrar("trabalho")
         if aviso_conv:
             ui.notify(aviso_conv, type="info")
+
+    def usar_resultado():
+        """Aproveita a imagem de saída como nova entrada, para aplicar outro processo em cima dela."""
+        p, nova = state["proc"], state["saida"]
+        if p is None or nova is None:
+            return
+        state["historico"].append({"img": state["img"], "etapas": list(state["etapas"])})
+        state["etapas"].append((p["id"], p["nome"]))
+        definir_entrada(nova)
+        ui.notify("O resultado virou a nova entrada. Escolha o próximo processo.", type="positive")
+
+    def desfazer():
+        """Volta para a imagem de entrada da etapa anterior."""
+        if not state["historico"]:
+            return
+        anterior = state["historico"].pop()
+        state["etapas"] = anterior["etapas"]
+        definir_entrada(anterior["img"])
 
     async def ao_enviar(e):
         dados, nome = await ler_upload(e)
@@ -754,7 +845,11 @@ def index():
                     info_nome = ui.label().classes("font-bold")
                     info_dim = ui.label().classes("muted")
                     info_tipo = ui.badge().props("color=secondary")
+                    info_etapas = ui.label().classes("muted")
                     ui.space()
+                    btn_desfazer = ui.button("Desfazer etapa", icon="undo", on_click=desfazer).props(
+                        "flat no-caps color=primary")
+                    btn_desfazer.set_enabled(False)
                     ui.button("Trocar imagem", icon="swap_horiz", on_click=lambda: mostrar("envio")).props(
                         "flat no-caps color=primary")
 
@@ -762,7 +857,8 @@ def index():
                     with ui.element("section").classes("painel"):
                         ui.label("Imagem de entrada").classes("painel-titulo")
                         with ui.element("div").classes("palco"):
-                            original_img = ui.image().props("fit=contain").classes("w-full h-full")
+                            original_canvas = ui.element("canvas")
+                        original_leitura = ui.label(DICA_LEITURA).classes("leitura")
                     with ui.element("section").classes("painel"):
                         saida_titulo = ui.label("Imagem de saída").classes("painel-titulo")
                         with ui.element("div").classes("palco"):
@@ -771,9 +867,10 @@ def index():
                             ).classes("palco-vazio")
                             saida_wrap = ui.element("div").classes("rv-wrap")
                             with saida_wrap:
-                                saida_img = ui.image().props("fit=contain").classes("w-full h-full rv-img")
+                                saida_canvas = ui.element("canvas").classes("rv-img")
                                 ui.element("div").classes("scan")
                             saida_wrap.set_visibility(False)
+                        saida_leitura = ui.label(DICA_LEITURA).classes("leitura")
 
                 with ui.element("section").classes("painel"):
                     painel_titulo = ui.label("Parâmetros").classes("painel-titulo")
@@ -786,22 +883,24 @@ def index():
                         btn_aplicar = ui.button("Aplicar", icon="play_arrow", on_click=aplicar).props("unelevated no-caps color=primary")
                         btn_salvar = ui.button("Salvar resultado (.png)", icon="download", on_click=salvar).props(
                             "outline no-caps color=secondary")
+                        btn_continuar = ui.button("Usar resultado como nova entrada", icon="redo",
+                                                  on_click=usar_resultado).props("outline no-caps color=primary")
                     acoes.set_visibility(False)
                     btn_salvar.set_enabled(False)
+                    btn_continuar.set_enabled(False)
 
-                extras_card = ui.element("section").classes("painel")
+                extras_card = ui.element("section").classes("secao")
                 with extras_card:
-                    ui.label("Dados e imagens acessórias").classes("painel-titulo")
-                    extras_box = ui.element("div").classes("extras")
+                    ui.label("Dados e imagens acessórias").classes("secao-titulo")
+                    extras_box = ui.element("div").classes("duas")
                 extras_card.set_visibility(False)
 
-                comp_card = ui.element("section").classes("painel")
+                comp_card = ui.element("section").classes("secao")
                 with comp_card:
-                    ui.label("Comparativo antes e depois").classes("painel-titulo")
+                    ui.label("Comparativo antes e depois").classes("secao-titulo")
                     ui.label("Eixo horizontal: intensidade (0 a 255). "
                              "Eixo vertical: quantidade de pixels com aquela intensidade.").classes("muted")
-                    comp_box = ui.element("div").classes("w-full").style(
-                        "display:flex;flex-direction:column;gap:18px;margin-top:12px")
+                    comp_box = ui.element("div").classes("secao").style("gap:20px")
                 comp_card.set_visibility(False)
 
         trabalho_box.set_visibility(False)
