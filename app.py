@@ -156,7 +156,11 @@ PROCESSOS = [
          params=[], saida_titulo="Matiz (H)", extras=["Saturação (S)", "Valor (V)"]),
     # ---- Brilho e contraste -----------------------------------------------
     dict(id="limiar", cat="intensidade", nome="Limiarização", modo="ambos",
-         dica="Transforma a imagem em preto e branco puro: o que for mais claro que um valor de corte vira branco, o resto vira preto.",
+         dica="Transforma a imagem em preto e branco puro: o que for mais claro que um valor de corte vira branco, o resto vira preto. Em imagem colorida, isso é feito em cada canal (R, G e B).",
+         cor=dict(
+             simples="Cada canal (vermelho, verde e azul) é comparado com o valor de corte k, de 0 a 255, separadamente. Em cada canal, o que for mais claro que k vira 255 e o resto vira 0. Por isso o resultado não é só preto e branco: sobram no máximo 8 cores (preto, branco, vermelho, verde, azul, amarelo, ciano e magenta).",
+             formula="Para cada canal C (R, G e B):\ng_C(x, y) = 255,  se f_C(x, y) > k\ng_C(x, y) = 0,    caso contrário",
+             tech="Operação ponto a ponto aplicada a cada canal de forma independente, o que gera 2³ = 8 combinações possíveis de cor. Para obter uma imagem realmente preta e branca, converta antes para tons de cinza."),
          simples="Você escolhe um valor de corte k, de 0 a 255. Pontos mais claros que k ficam brancos e os demais ficam pretos. Serve para separar um objeto do fundo.",
          formula="g(x, y) = 255,  se f(x, y) > k\ng(x, y) = 0,    caso contrário",
          tech="Operação ponto a ponto: cada pixel é comparado com k de forma independente dos vizinhos. O resultado é uma imagem binária representada em 8 bits (0 ou 255).",
@@ -181,7 +185,11 @@ PROCESSOS = [
          tech="Calcula o histograma normalizado, a sua soma acumulada (CDF) e usa a CDF como função de mapeamento de intensidade. O resultado é arredondado para inteiros de 0 a 255. Só faz sentido em imagens de um único canal (escala de cinza).",
          params=[]),
     dict(id="fatia", cat="intensidade", nome="Fatiamento por intensidade", modo="ambos",
-         dica="Destaca só uma faixa de tons que você escolher e mantém ou apaga o resto.",
+         dica="Destaca só uma faixa de tons que você escolher e mantém ou apaga o resto. Em imagem colorida, a faixa vale para cada canal (R, G e B).",
+         cor=dict(
+             simples="Você define uma faixa de tons, de A até B, e ela vale para cada canal (R, G e B) separadamente. Em cada canal, valores dentro da faixa viram 255; os de fora são mantidos ou viram 0. Por isso as cores da imagem mudam: o destaque aparece colorido, e não só branco.",
+             formula="Para cada canal C (R, G e B):\ng_C = 255,  se A ≤ f_C ≤ B\ng_C = f_C (fundo preservado)  ou  0 (fundo zerado),  caso contrário",
+             tech="Operação ponto a ponto com duas comparações, feita em cada canal de forma independente. A opção de fundo escolhe entre g = f e g = 0 fora do intervalo [A, B]."),
          simples="Você define uma faixa de tons, de A até B. Pontos dentro da faixa ficam brancos, em destaque. Os de fora podem ser mantidos como estavam ou virar preto.",
          formula="g = 255,  se A ≤ f ≤ B\ng = f (fundo preservado)  ou  0 (fundo zerado),  caso contrário",
          tech="Operação ponto a ponto com duas comparações. A opção de fundo escolhe entre g = f e g = 0 fora do intervalo [A, B].",
@@ -237,6 +245,8 @@ PROCESSOS = [
          extras=["Laplaciano (ajustado)"]),
     dict(id="sobel", cat="realce", nome="Gradiente de Sobel", modo="ambos",
          dica="Mostra onde estão as bordas: claras sobre fundo escuro.",
+         cor=dict(
+             simples="O gradiente mede a força com que o brilho muda. O filtro de Sobel calcula essa mudança na horizontal e na vertical e junta as duas, em cada canal (R, G e B) separadamente. Bordas fortes ficam claras e áreas lisas ficam escuras; as bordas aparecem coloridas conforme o canal em que a mudança acontece."),
          simples="O gradiente mede a força com que o brilho muda. O filtro de Sobel calcula essa mudança na horizontal e na vertical e junta as duas: bordas fortes ficam claras, áreas lisas ficam escuras.",
          formula="Gx = [[−1, 0, 1], [−2, 0, 2], [−1, 0, 1]] ∗ f\nGy = [[−1, −2, −1], [0, 0, 0], [1, 2, 1]] ∗ f\n|∇f| = √(Gx² + Gy²)",
          tech="Convoluções com os kernels de Sobel, que combinam uma derivada numa direção com suavização na direção perpendicular. A magnitude é reescalada para 0–255. Janelas maiores usam o Sobel estendido.",
@@ -265,19 +275,31 @@ PROCESSOS = [
          params=[_slider("sigma", "Intensidade (desvio padrão σ)", 0, 100, 1, 20, "Maior, mais chuvisco."),
                  _slider("media", "Média μ", -50, 50, 1, 0, "Diferente de zero escurece ou clareia a imagem toda.")]),
     dict(id="sal", cat="ruido", nome="Ruído sal", modo="ambos",
-         dica="Espalha pontinhos brancos aleatórios, como grãos de sal sobre a imagem.",
+         dica="Espalha pontinhos brancos aleatórios, como grãos de sal sobre a imagem. Em imagem colorida, os pontos aparecem coloridos.",
+         cor=dict(
+             simples="Uma fração dos pontos, escolhida ao acaso, é afetada. Em imagem colorida o sorteio é feito em cada canal separadamente: o ponto afetado tem um canal em 255 e aparece como um pontinho colorido, e não necessariamente branco.",
+             formula="Para cada canal C de cada pixel:\ng_C = 255  com probabilidade Ps\ng_C = f_C  com probabilidade 1 − Ps",
+             tech="Ruído impulsivo unipolar, sorteado de forma independente por pixel e por canal. O pixel só vira branco puro quando os três canais são sorteados juntos (probabilidade Ps³)."),
          simples="Uma fração dos pontos, escolhida ao acaso, vira branco puro. O resto não muda.",
          formula="g = 255  com probabilidade Ps\ng = f    com probabilidade 1 − Ps",
          tech="Ruído impulsivo unipolar. Cada pixel é sorteado de forma independente.",
          params=[_slider("ps", "Pontos afetados (%)", 0, 50, 0.5, 5, "Porcentagem de pixels que viram branco.")]),
     dict(id="pimenta", cat="ruido", nome="Ruído pimenta", modo="ambos",
-         dica="Espalha pontinhos pretos aleatórios, como pimenta sobre a imagem.",
+         dica="Espalha pontinhos pretos aleatórios, como pimenta sobre a imagem. Em imagem colorida, os pontos aparecem coloridos.",
+         cor=dict(
+             simples="Uma fração dos pontos, escolhida ao acaso, é afetada. Em imagem colorida o sorteio é feito em cada canal separadamente: o ponto afetado tem um canal em 0 e aparece como um pontinho de outra cor, e não necessariamente preto.",
+             formula="Para cada canal C de cada pixel:\ng_C = 0    com probabilidade Pp\ng_C = f_C  com probabilidade 1 − Pp",
+             tech="Ruído impulsivo unipolar, sorteado de forma independente por pixel e por canal. O pixel só vira preto puro quando os três canais são sorteados juntos (probabilidade Pp³)."),
          simples="Uma fração dos pontos, escolhida ao acaso, vira preto puro. O resto não muda.",
          formula="g = 0  com probabilidade Pp\ng = f  com probabilidade 1 − Pp",
          tech="Ruído impulsivo unipolar. Cada pixel é sorteado de forma independente.",
          params=[_slider("pp", "Pontos afetados (%)", 0, 50, 0.5, 5, "Porcentagem de pixels que viram preto.")]),
     dict(id="sal_pimenta", cat="ruido", nome="Ruído sal e pimenta", modo="ambos",
-         dica="Mistura pontinhos brancos (sal) e pretos (pimenta) espalhados ao acaso.",
+         dica="Mistura pontinhos brancos (sal) e pretos (pimenta) espalhados ao acaso. Em imagem colorida, os pontos aparecem coloridos.",
+         cor=dict(
+             simples="Uma fração dos pontos é afetada. Em imagem colorida o sorteio é feito em cada canal separadamente: no mesmo pixel, um canal pode virar 255 (sal) e outro 0 (pimenta). Por isso os pontos aparecem coloridos, e não só brancos e pretos. Você controla a quantidade de cada um.",
+             formula="Para cada canal C de cada pixel:\ng_C = 255  com probabilidade Ps\ng_C = 0    com probabilidade Pp\ng_C = f_C  com probabilidade 1 − Ps − Pp",
+             tech="Ruído impulsivo bipolar, sorteado de forma independente por pixel e por canal. Ps e Pp podem ser diferentes; quando são iguais, o ruído é simétrico."),
          simples="Uma fração dos pontos vira branco e outra fração vira preto, todos sorteados ao acaso. Você controla a quantidade de cada um, o que muda a distribuição do ruído.",
          formula="g = 255  com probabilidade Ps\ng = 0    com probabilidade Pp\ng = f    com probabilidade 1 − Ps − Pp",
          tech="Ruído impulsivo bipolar. Ps e Pp podem ser diferentes; quando são iguais, o ruído é simétrico.",
@@ -285,6 +307,21 @@ PROCESSOS = [
                  _slider("pp", "Pimenta Pp (%)", 0, 50, 0.5, 3, "Porcentagem de pixels pretos.")]),
 ]
 PROC_POR_ID = {p["id"]: p for p in PROCESSOS}
+
+# Em imagens coloridas, os processos "ambos" são aplicados em cada canal (R, G e B). Quando o
+# processo não tem texto próprio para RGB (campo `cor`), acrescentamos esta observação.
+NOTA_COR_SIMPLES = " Em imagens coloridas, o processo é aplicado em cada canal (R, G e B) separadamente."
+NOTA_COR_TECH = " Em imagens RGB, a operação é feita em cada canal separadamente."
+
+
+def textos(p: dict, colorida: bool) -> tuple[str, str, str]:
+    """Devolve (explicação simples, fórmula, explicação técnica) para o tipo de imagem atual."""
+    if not (colorida and p["modo"] == "ambos"):
+        return p["simples"], p["formula"], p["tech"]
+    cor = p.get("cor", {})
+    return (cor.get("simples", p["simples"] + NOTA_COR_SIMPLES),
+            cor.get("formula", p["formula"]),
+            cor.get("tech", p["tech"] + NOTA_COR_TECH))
 
 
 # ----------------------------------------------------------------------------
@@ -295,7 +332,7 @@ PROC_POR_ID = {p["id"]: p for p in PROCESSOS}
 # Maior lado (em pixels) da imagem enviada ao navegador. Até esse tamanho, o valor de pixel
 # mostrado ao passar o mouse é EXATO; imagens maiores são reduzidas só para exibição.
 MAX_EXIBICAO = 2000
-DICA_LEITURA = "Passe o mouse sobre a imagem para ver a intensidade do pixel."
+DICA_LEITURA = "Passe o mouse na imagem para ler o pixel."
 
 
 def img_uri(img: Image.Image, max_side: int | None = None) -> str:
@@ -471,7 +508,7 @@ document.addEventListener('drop', e => {
 document.addEventListener('paste', e => { if (e.clipboardData) labEnviar(e.clipboardData.files); });
 
 // ---- Desenha uma imagem em um <canvas> e mostra o valor do pixel sob o mouse ----
-const LAB_DICA = 'Passe o mouse sobre a imagem para ver a intensidade do pixel.';
+const LAB_DICA = 'Passe o mouse na imagem para ler o pixel.';
 function labAguardar(id){
   return new Promise(resolve => {
     let tentativas = 90;
@@ -559,6 +596,18 @@ def index():
                 dicas[p["id"]].set_text(p["dica"] + " " + motivo(p))
         if state["proc"] is not None and not disponivel(state["proc"]):
             desselecionar()
+        else:
+            atualizar_textos()
+
+    def atualizar_textos():
+        """Mostra no topo a explicação que combina com o tipo da imagem (cinza ou colorida)."""
+        p, img = state["proc"], state["img"]
+        if p is None:
+            return
+        simples, formula, tecnico = textos(p, img is not None and img.mode != "L")
+        subtitulo.set_text(simples)
+        tech_formula.set_text(formula)
+        tech_texto.set_text(tecnico)
 
     def desselecionar():
         state["proc"] = None
@@ -598,9 +647,7 @@ def index():
                 el.classes(remove="proc-ativo")
         sub_nome.set_text(p["nome"])
         sub_nome.set_visibility(True)
-        subtitulo.set_text(p["simples"])
-        tech_formula.set_text(p["formula"])
-        tech_texto.set_text(p["tech"])
+        atualizar_textos()
         tech.set_visibility(True)
         painel_titulo.set_text(f"Parâmetros: {p['nome']}")
         construir_parametros(p)
